@@ -138,7 +138,7 @@
         size += JSON.stringify(value.tracks[id]).length;
         if (i >= 20 || size > 262144) delete value.tracks[id];
       }
-      $persistentStore.write(JSON.stringify(value), KEY);
+      writeStore(JSON.stringify(value), KEY);
     } catch (_) { console.log("Spotify lyrics: cache write skipped"); }
   }
   function storeTrack(id, update) {
@@ -162,8 +162,20 @@
         // Construct fresh headers: never forward Spotify tokens or cookies.
         const request = { url: address, headers, timeout: Math.max(1, Math.min(2, Math.floor((deadline - now()) / 1000))), "auto-cookie": false };
         if (options.body !== undefined) request.body = options.body;
-        const send = options.body !== undefined ? $httpClient.post : $httpClient.get;
-        send.call($httpClient, request, (error, response, body) => {
+        const sendReq = (req, cb) => {
+          if (isQX) {
+            const qxReq = { url: req.url, method: options.body !== undefined ? "POST" : "GET", headers: req.headers };
+            if (req.body !== undefined) qxReq.body = req.body;
+            $task.fetch(qxReq).then(
+              (res) => cb(null, { status: res.statusCode, statusCode: res.statusCode, headers: res.headers }, res.body),
+              (err) => cb(err || new Error("fetch failed"), null, null)
+            );
+          } else {
+            const send = options.body !== undefined ? $httpClient.post : $httpClient.get;
+            send.call($httpClient, req, cb);
+          }
+        };
+        sendReq(request, (error, response, body) => {
           const status = Number(response?.status || response?.statusCode);
           const bodyText = typeof body === "string" ? body : "";
           // Google answers a flagged egress IP with a 302 to /sorry/ (captcha),
@@ -609,6 +621,13 @@
     for (const key of Object.keys(headers)) if (["content-length", "content-encoding", "transfer-encoding", "content-type", "etag"].includes(key.toLowerCase())) delete headers[key];
     headers["Content-Type"] = format === "json" ? "application/json; charset=utf-8" : "application/x-protobuf";
     headers["Cache-Control"] = "private, no-store";
+      if (isQX) {
+        const hasBody = body !== undefined && body !== null;
+        if (!hasBody) return { status: `HTTP/1.1 ${status} OK`, headers };
+        const bytesBody = body instanceof Uint8Array ? body : bytes(body);
+        const ab = bytesBody.buffer.slice(bytesBody.byteOffset, bytesBody.byteOffset + bytesBody.byteLength);
+        return status === 200 ? { headers, bodyBytes: ab } : { status: `HTTP/1.1 ${status} OK`, headers, bodyBytes: ab };
+      }
     return { status, headers, body };
   }
   async function lyrics(input, status, id) {
