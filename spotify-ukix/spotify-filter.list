@@ -1,0 +1,3 @@
+# Spotify 去广告 & 屏蔽追踪分流规则 (Quantumult X)
+host, aet.spotify.com, reject
+host, adeventtracker.spotify.com, reject
